@@ -1,0 +1,61 @@
+---
+- name: Configure Backend Web Servers
+  hosts: backends
+  become: yes
+  tasks:
+    - name: Update apt cache and install Nginx
+      apt:
+        name: nginx
+        state: present
+        update_cache: yes
+
+    - name: Deploy Tech Fest HTML page with server hostname
+      template:
+        src: templates/index.html.j2
+        dest: /var/www/html/index.html
+        mode: '0644'
+
+    - name: Ensure Nginx is running and enabled
+      service:
+        name: nginx
+        state: started
+        enabled: yes
+
+- name: Configure Frontend Nginx Load Balancer
+  hosts: loadbalancer
+  become: yes
+  tasks:
+    - name: Install Nginx on Load Balancer
+      apt:
+        name: nginx
+        state: present
+        update_cache: yes
+
+    - name: Configure Nginx reverse proxy upstream for backends
+      copy:
+        dest: /etc/nginx/sites-available/default
+        content: |
+          upstream techfest_backends {
+          {% for ip in backend_ips.split(',') %}
+              server {{ ip }};
+          {% endfor %}
+          }
+          server {
+              listen 80;
+              location / {
+                  proxy_pass http://techfest_backends;
+              }
+          }
+      notify: Reload Nginx
+
+    - name: Ensure Load Balancer Nginx is running
+      service:
+        name: nginx
+        state: started
+        enabled: yes
+
+  handlers:
+    - name: Reload Nginx
+      service:
+        name: nginx
+        state: reloaded
